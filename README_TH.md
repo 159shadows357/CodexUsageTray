@@ -45,7 +45,7 @@ pwsh -File .\scripts\build.ps1
 pwsh -File .\scripts\test.ps1
 ```
 
-test project ใช้ package-free runner และไม่เพิ่ม NuGet test framework ผลล่าสุดคือ 165 tests ผ่านทั้งหมด
+ชุดทดสอบมี 179 tests ใช้ package-free runner โดยไม่เพิ่ม NuGet test framework
 
 ## Run จาก source
 
@@ -58,7 +58,7 @@ dotnet run --project .\src\CodexUsageTray\CodexUsageTray.csproj -c Release
 ## Publish
 
 ```powershell
-pwsh -File .\scripts\publish.ps1 -Version 2026.10.28.1
+pwsh -File .\scripts\publish.ps1 -Version 2026.12.26.1
 ```
 
 ผลลัพธ์:
@@ -102,7 +102,7 @@ uninstall จะเก็บ settings, cache และ logs ใต้ `%LOCALAPP
 ## สร้าง ZIP สำหรับติดตั้งเครื่องอื่น
 
 ```powershell
-pwsh -File .\scripts\package-release.ps1 -Version 2026.10.28.1
+pwsh -File .\scripts\package-release.ps1 -Version 2026.12.26.1
 ```
 
 script จะ publish application ล่าสุดก่อนสร้าง Setup และ ZIP ใช้ `-SkipAppPublish` ได้เมื่อยืนยันแล้วว่า `artifacts\publish\win-x64` เป็น build ที่ต้องการ
@@ -110,7 +110,7 @@ script จะ publish application ล่าสุดก่อนสร้าง 
 ผลลัพธ์:
 
 ```text
-artifacts\release\CodexUsageTray-2026.10.28.1-win-x64.zip
+artifacts\release\CodexUsageTray-2026.12.26.1-win-x64.zip
 ```
 
 ภายใน ZIP มี `CodexUsageTray-Setup.exe`, application payload, `README.txt`, `LICENSE.txt` และ `SHA256SUMS.txt` ผู้ใช้ต้อง extract ทุกไฟล์แล้วดับเบิลคลิก Setup ตัว installer ใช้สิทธิ์ current user, เปิด Start with Windows เป็นค่า default และไม่ต้องติดตั้ง .NET เพิ่ม
@@ -134,7 +134,7 @@ $thumbprint = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
   Where-Object HasPrivateKey |
   Select-Object -First 1 -ExpandProperty Thumbprint
 pwsh -File .\scripts\package-release.ps1 `
-  -Version 2026.10.28.1 `
+  -Version 2026.12.26.1 `
   -CodeSigningThumbprint $thumbprint
 ```
 
@@ -189,7 +189,7 @@ popup แสดงโอกาสรีเซ็ต Codex ส่วนกลา�
 
 Plus, Pro และแผน ChatGPT อื่นอ่าน bucket ที่ local app-server ส่งมาจริง Plus อาจมีรอบ 5 ชั่วโมงและรายสัปดาห์ โปรแกรมไม่สร้างรอบโควตา จำนวนข้อความ หรือสิทธิ reset credit จากชื่อแผน หาก optional token-activity endpoint ใช้ไม่ได้ โควตายังอัปเดตได้ ตรวจ runtime Codex ที่เปลี่ยนทุก 5 นาทีและหลัง resume โดยเคารพ explicit CLI override และ reconnect เฉพาะ child app-server ของ tray
 
-ใช้เลขเวอร์ชัน **year.month.day.patch** เช่น `2026.10.28.1` คือ release แรกของวันนั้น เก็บครบสี่ส่วนใน metadata, tag และชื่อ ZIP หลัก มี ZIP ชื่อสามส่วนที่มี binary เหมือนกันทุก byte เพื่อให้ updater รุ่น `0.6.x` อัปเดตข้ามมาได้ หากติดตั้งเองให้เลือก ZIP ชื่อสี่ส่วน
+ใช้เลขเวอร์ชัน **year.month.day.patch** เช่น `2026.12.26.1` คือ release แรกของวันนั้น เก็บครบสี่ส่วนใน metadata, tag และชื่อ ZIP หลัก มี ZIP ชื่อสามส่วนที่มี binary เหมือนกันทุก byte เพื่อให้ updater รุ่น `0.6.x` อัปเดตข้ามมาได้ หากติดตั้งเองให้เลือก ZIP ชื่อสี่ส่วน
 
 ## Reset credits
 
@@ -206,9 +206,11 @@ Plus, Pro และแผน ChatGPT อื่นอ่าน bucket ที่ l
 
 ## API-equivalent estimate
 
-popup ทั้งสามรูปแบบแสดงยอด token จาก local Codex history และค่าใช้จ่ายสมมติหากคิดตาม Standard API ไม่ใช่ยอดเรียกเก็บจริงของ ChatGPT/Codex plan โปรแกรมจัดกลุ่มตาม Git root จาก `cwd` และแสดง 3 โปรเจกต์ที่มีค่าใช้จ่ายสูงสุดใน popup
+popup แสดงค่าใช้จ่ายโดยประมาณจากประวัติ token ในเครื่องตามราคา Standard API ยอดนี้แยกจากค่าบริการแพ็กเกจ ChatGPT หรือ Codex โปรแกรมจัดกลุ่มโปรเจกต์ตาม Git root จาก `cwd`
 
-ราคาอ้างอิงมีวันที่กำกับในหน้าจอ ตารางราคาเพิ่ม GPT-6/6.1 และใช้ Standard rates ที่ตรวจวันที่ 2026-10-24 โดย cache write สมมติระยะ 30 นาทีเพราะ counters ไม่ระบุ retention (12 ชั่วโมงอาจมีราคาสูงกว่า) GPT-5.6 Sol ใช้ราคาโปรโมชั่นที่ประกาศไว้อย่างน้อยถึง 2026-11-21 incremental index จะคำนวณใหม่เมื่อ fingerprint ของราคา/parser เปลี่ยน `gpt-5.3-codex-spark` ยังไม่มีราคาสาธารณะ จึงใช้ราคา `gpt-5.3-codex` เป็น proxy ส่วน token ที่ไม่มี model จะอยู่ใน `unpriced` และไม่ถูกบวกเพิ่ม
+ตาราง[ราคา Standard API](https://developers.openai.com/api/docs/pricing) ที่ตรวจเมื่อ 2026-12-26 รองรับ GPT-6.3 Astra, GPT-6.2 Astra และ Sol, GPT-6.1 Terra และปรับราคา GPT-5.6 Sol เมื่อราคาเปลี่ยน แอปจะคำนวณประวัติในเครื่องใหม่ตอน refresh ครั้งแรก คำขอที่มี input เกิน 272,000 token รวม cached input จะใช้ราคา long context หากรุ่นนั้นรองรับ ค่า cache write ใช้ระยะเก็บ 30 นาทีเพราะข้อมูลในเครื่องไม่ระบุระยะเก็บ หากเก็บ 12 ชั่วโมงราคาอาจสูงขึ้น
+
+`gpt-5.3-codex-spark` ใช้ราคา `gpt-5.3-codex` เป็นค่าประมาณ ส่วน token ที่ไม่มีรุ่นหรือไม่มีราคาในตารางจะแสดงเป็น `unpriced` และไม่นำไปรวมในยอดประมาณการ
 
 สูตรที่ใช้:
 
@@ -245,6 +247,8 @@ estimated USD =
 ## สถานะระบบ OpenAI
 
 popup แสดง segmented current-health graph ของ Codex กับ ChatGPT แยกกัน ส่วนเมนู `OpenAI status` แสดงข้อความสถานะจาก [`status.openai.com`](https://status.openai.com/) โปรแกรมอ่าน public `components.json` ทุก 5 นาทีและเมื่อสั่ง refresh status โดย request ไม่ส่ง account token หรือ `Authorization` header
+
+การตรวจสถานะ ChatGPT รวม Compliance API และ Plugins และใช้ ID ของ Login ฝั่ง ChatGPT เพราะกลุ่ม API มีรายการชื่อ Login เช่นกัน
 
 tray จะแจ้งเมื่อ service ที่เคยปกติเปลี่ยนเป็น maintenance, degraded performance, partial outage หรือ major outage และแจ้งอีกครั้งเมื่อกลับมาปกติ หากเรียก API ไม่ได้หรือ component ที่ต้องใช้หายไป จะแสดง `Unavailable` โดยไม่เปลี่ยนสถานะการเชื่อมต่อ local Codex usage
 

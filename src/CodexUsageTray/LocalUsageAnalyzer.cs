@@ -29,7 +29,7 @@ public readonly record struct ApiCostCalculation(
 
 public static class ApiCostEstimator
 {
-    public const string PricingReferenceDate = "2026-10-24";
+    public const string PricingReferenceDate = "2026-12-26";
     private const decimal TokensPerMillion = 1_000_000m;
     private const long LongContextThreshold = 272_000;
 
@@ -77,13 +77,15 @@ public static class ApiCostEstimator
         // Match documented names exactly: a future variant must remain unpriced until reviewed.
         var resolved = model.Trim().ToLowerInvariant() switch
         {
-            "gpt-6.1-sol" => new ModelPricing(2m, 0.10m, 10m, 1.25m, true, false),
+            "gpt-6.3-astra" or "gpt-6.2-astra" => new ModelPricing(8m, 0.40m, 40m, 1.25m, true, false),
+            "gpt-6.2-sol" or "gpt-6.1-sol" => new ModelPricing(2m, 0.10m, 10m, 1.25m, true, false),
+            "gpt-6.1-terra" => new ModelPricing(1m, 0.05m, 5m, 1.25m, true, false),
             "gpt-6-sol" => new ModelPricing(2m, 0.20m, 10m, 1.25m, true, false),
             "gpt-6-astra" => new ModelPricing(10m, 1m, 50m, 1.25m, true, false),
             "gpt-6-luna" => new ModelPricing(0.10m, 0.01m, 0.50m, 1.25m, true, false),
             "gpt-5.6-terra" => new ModelPricing(2m, 0.20m, 12m, 1.25m, true, false),
             "gpt-5.6-luna" => new ModelPricing(0.20m, 0.02m, 1.20m, 1.25m, true, false),
-            "gpt-5.6-sol" => new ModelPricing(4m, 0.40m, 20m, 1.25m, true, false),
+            "gpt-5.6-sol" => new ModelPricing(5m, 0.50m, 30m, 1.25m, true, false),
             "gpt-5.5" or "gpt-5.5-2026-04-23" => new ModelPricing(5m, 0.50m, 30m, 1m, true, false),
             "gpt-5.3-codex-spark" => new ModelPricing(1.75m, 0.175m, 14m, 1m, false, true),
             "gpt-5.3-codex" => new ModelPricing(1.75m, 0.175m, 14m, 1m, false, false),

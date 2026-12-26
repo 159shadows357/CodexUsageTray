@@ -15,7 +15,7 @@ internal static class UiUpgradeTests
         ("forecast remains a separate attributed community prediction in every style", () => OnSta(ForecastIsSeparate)),
         ("forecast shows stale unavailable and disabled states honestly", () => OnSta(ForecastStates)),
         ("forecast distinguishes an operator observation from account confirmation", () => OnSta(ForecastSignals)),
-        ("dense quota pages keep every server bucket and forecast reachable at 96 and 192 DPI", () => OnSta(DenseQuotaPages)),
+        .. DenseQuotaPageCases(),
         ("forecast freshness updates at publication expiry without an account refresh", () => OnSta(ForecastFreshness)),
         ("Cadra preserves Frontier ordering and quota and status freshness after upstream merge", () => OnSta(CadraFrontierOrdering)),
         ("Cadra and dense cards match the reached flag on the selected tray bucket", () => OnSta(CadraReachedFlag))
@@ -107,38 +107,46 @@ internal static class UiUpgradeTests
         }
     }
 
-    private static void DenseQuotaPages()
+    private static IEnumerable<(string Name, Func<Task> Run)> DenseQuotaPageCases()
     {
         foreach (var style in Enum.GetValues<PopupStyle>())
-            foreach (var dpi in new[] { 96, 192 })
-                foreach (var count in new[] { 8, 12, 20 })
+        {
+            yield return ($"{style} keeps all quota pages and forecast reachable at 96 and 192 DPI",
+                () => OnSta(() => DenseQuotaPages(style)));
+        }
+    }
+
+    private static void DenseQuotaPages(PopupStyle style)
+    {
+        foreach (var dpi in new[] { 96, 192 })
+            foreach (var count in new[] { 8, 12, 20 })
+            {
+                var snapshot = Snapshot(count) with
                 {
-                    var snapshot = Snapshot(count) with
-                    {
-                        Error = "A synthetic error that needs visible account and forecast controls.",
-                        ResetCreditsAvailable = 1,
-                        ResetCredits = [new("test-credit", "codexRateLimits", "available", 0, null, null, DateTimeOffset.Now.AddDays(1), null, null)]
-                    };
-                    using var popup = new UsagePopupForm(false, style);
-                    popup.UpdateSnapshot(snapshot);
-                    popup.Show();
-                    Application.DoEvents();
-                    popup.UpdateResetForecast(ForecastPresentationTests.Promise(DateTimeOffset.UtcNow));
-                    if (dpi != popup.DeviceDpi) SendDpiChange(popup, dpi);
-                    Require(popup.DeviceDpi == dpi, "Synthetic WM_DPICHANGED did not set the requested DPI.");
-                    var seen = new HashSet<string>();
-                    for (var page = 0; page < count; page++)
-                    {
-                        AssertFits(popup);
-                        Require(Descendants(popup).Any(control => control.AccessibleName == "Reset forecast"), "Dense layout lost forecast.");
-                        Require(Descendants(popup).Any(control => control.AccessibleName == "Usage actions"), "Dense layout lost footer.");
-                        foreach (var bucket in Descendants(popup).OfType<UsageProgressBar>()) seen.Add(bucket.AccessibleName!);
-                        var next = Descendants(popup).OfType<Button>().SingleOrDefault(button => button.AccessibleName == "Next quota page");
-                        if (next?.Enabled != true) break;
-                        next.PerformClick();
-                    }
-                    Require(seen.Count == count, $"{style} at {dpi} DPI exposed only {seen.Count}/{count} server buckets.");
+                    Error = "A synthetic error that needs visible account and forecast controls.",
+                    ResetCreditsAvailable = 1,
+                    ResetCredits = [new("test-credit", "codexRateLimits", "available", 0, null, null, DateTimeOffset.Now.AddDays(1), null, null)]
+                };
+                using var popup = new UsagePopupForm(false, style);
+                popup.UpdateSnapshot(snapshot);
+                popup.Show();
+                Application.DoEvents();
+                popup.UpdateResetForecast(ForecastPresentationTests.Promise(DateTimeOffset.UtcNow));
+                if (dpi != popup.DeviceDpi) SendDpiChange(popup, dpi);
+                Require(popup.DeviceDpi == dpi, "Synthetic WM_DPICHANGED did not set the requested DPI.");
+                var seen = new HashSet<string>();
+                for (var page = 0; page < count; page++)
+                {
+                    AssertFits(popup);
+                    Require(Descendants(popup).Any(control => control.AccessibleName == "Reset forecast"), "Dense layout lost forecast.");
+                    Require(Descendants(popup).Any(control => control.AccessibleName == "Usage actions"), "Dense layout lost footer.");
+                    foreach (var bucket in Descendants(popup).OfType<UsageProgressBar>()) seen.Add(bucket.AccessibleName!);
+                    var next = Descendants(popup).OfType<Button>().SingleOrDefault(button => button.AccessibleName == "Next quota page");
+                    if (next?.Enabled != true) break;
+                    next.PerformClick();
                 }
+                Require(seen.Count == count, $"{style} at {dpi} DPI exposed only {seen.Count}/{count} server buckets.");
+            }
     }
 
     private static void ForecastFreshness()

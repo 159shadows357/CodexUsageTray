@@ -38,7 +38,7 @@ internal sealed class OpenAiStatusClient : IDisposable
 
     private static readonly ComponentDefinition[] CodexComponents =
     [
-        new("01JVCV8YSWZFRSM1G5CVP253SK", "Codex Web"),
+        new("01JVCV8YSWZFRSM1G5CVP253SK", "Codex on Web"),
         new("01KMP3KP5M8X0EBTVW6KN327EE", "VS Code extension"),
         new("01KMP3KP5MGE23B80K1EK4S8PV", "Codex API"),
         new("01KMKFAMWKNQ84Z1766MV08ZDE", "CLI")
@@ -48,17 +48,18 @@ internal sealed class OpenAiStatusClient : IDisposable
     [
         new("01KX45G1SHQQ9DTAX9S4W7FV8G", "Sites"),
         new("01KMKFAMWKQ81YWSE1Z18R6VHR", "Codex in ChatGPT Desktop"),
-        new("01JMXBNJXG1S2D9V65P1ZZTD94", "Login"),
+        // The API and ChatGPT components both use "Login". Only the ID identifies ChatGPT.
+        new("01JMXBNJXG1S2D9V65P1ZZTD94", null),
         new("01JMXBNJXGV1T5GT2M9XA83XNG", "Conversations"),
         new("01JMXBNJXGKKP51D4DEJ2HZJ8Q", "Search"),
-        new("01M3Q6NERHVE2WPPAQRHBAC6XB", "dots"),
-        new("01JSFK5QX36ZRW0TW0ZV0ZYFXQ", "GPTs"),
+        new("01M3Q6NERHVE2WPPAQRHBAC6XB", "Dots"),
+        new("01JNKS9D9S72PMP1938PVFFQN4", "Compliance API"),
         new("01M3Q6NERHS4BG0HQ85VAR1SRH", "Space"),
         new("01JSYVYQSWMJ9QG35XHP08BHA7", "Deep Research"),
         new("01JQ7EKW990MSPSWVXC7VPV2ZJ", "Image Generation"),
         new("01JSG1XMJ9RVJJQ0E85NVSJ2AZ", "Agent"),
         new("01JMXBNJXGGT5SR5DB9J7GYY48", "Voice mode"),
-        new("01K6TVGGGDCP0PPGCHXAG3AQX8", "Connectors/Apps"),
+        new("01K6TVGGGDCP0PPGCHXAG3AQX8", "Plugins"),
         new("01KX45G1SH21AX5DT93D4HMF0P", "ChatGPT Work"),
         new("01JMXBNJXG1YMQPPCPCQX3MPA2", "File uploads")
     ];
@@ -148,10 +149,10 @@ internal sealed class OpenAiStatusClient : IDisposable
         {
             var match = components.FirstOrDefault(component =>
                 string.Equals(component.Id, definition.Id, StringComparison.Ordinal));
-            if (match is null)
+            if (match is null && definition.FallbackName is not null)
             {
                 var nameMatches = components.Where(component =>
-                    string.Equals(component.Name, definition.Name, StringComparison.OrdinalIgnoreCase));
+                    string.Equals(component.Name, definition.FallbackName, StringComparison.OrdinalIgnoreCase));
                 match = nameMatches.MaxBy(component => Severity(component.Health));
             }
 
@@ -203,6 +204,6 @@ internal sealed class OpenAiStatusClient : IDisposable
 
     public void Dispose() => _client.Dispose();
 
-    private sealed record ComponentDefinition(string Id, string Name);
+    private sealed record ComponentDefinition(string Id, string? FallbackName);
     private sealed record ComponentStatus(string Id, string Name, OpenAiServiceHealth Health);
 }

@@ -16,14 +16,21 @@ internal static class CoreUpgradeTests
             yield return ("retired components and unrelated API outages do not affect current ChatGPT health", UnrelatedComponentsIgnored);
             yield return ("component identity takes precedence over duplicate Login names", ComponentIdentityWins);
 
-            // Standard USD rates, independently calculated from the official pricing table on 2026-10-24.
+            yield return ("ChatGPT follows the December component list without GPTs", DecemberComponents);
+            yield return ("API Login cannot replace a missing ChatGPT Login", MissingChatGptLogin);
+
+            // Standard USD rates checked against the OpenAI pricing table on 2026-12-26.
             foreach (var (model, shortCost, longCost) in new (string, decimal, decimal)[]
             {
+                ("gpt-6.3-astra", 1.28m, 3.96m),
+                ("gpt-6.2-astra", 1.28m, 3.96m),
+                ("gpt-6.2-sol", 0.32m, 0.99m),
+                ("gpt-6.1-terra", 0.16m, 0.495m),
                 ("gpt-6.1-sol", 0.32m, 0.99m),
                 ("gpt-6-sol", 0.33m, 1.01m),
                 ("gpt-6-astra", 1.65m, 5.05m),
                 ("gpt-6-luna", 0.0165m, 0.0505m),
-                ("gpt-5.6-sol", 0.66m, 2.02m),
+                ("gpt-5.6-sol", 0.875m, 2.60m),
                 ("gpt-5.6-terra", 0.35m, 1.04m),
                 ("gpt-5.6-luna", 0.035m, 0.104m)
             })
@@ -44,6 +51,31 @@ internal static class CoreUpgradeTests
         var snapshot = ParseStatus(CurrentComponents());
         Equal(OpenAiServiceHealth.Operational, snapshot.Codex);
         Equal(OpenAiServiceHealth.Operational, snapshot.ChatGpt);
+        return Task.CompletedTask;
+    }
+
+    private static Task DecemberComponents()
+    {
+        var root = CurrentComponents();
+        root["components"]!.AsArray().Remove(FindComponent(root, "01JSFK5QX36ZRW0TW0ZV0ZYFXQ"));
+        FindComponent(root, "01JVCV8YSWZFRSM1G5CVP253SK")["name"] = "Codex on Web";
+        FindComponent(root, "01K6TVGGGDCP0PPGCHXAG3AQX8")["name"] = "Plugins";
+        var snapshot = ParseStatus(root);
+        Equal(OpenAiServiceHealth.Operational, snapshot.Codex);
+        Equal(OpenAiServiceHealth.Operational, snapshot.ChatGpt);
+
+        FindComponent(root, "01JNKS9D9S72PMP1938PVFFQN4")["status"] = "degraded_performance";
+        Equal(OpenAiServiceHealth.DegradedPerformance, ParseStatus(root).ChatGpt);
+        return Task.CompletedTask;
+    }
+
+    private static Task MissingChatGptLogin()
+    {
+        var root = CurrentComponents();
+        root["components"]!.AsArray().Remove(FindComponent(root, "01JMXBNJXG1S2D9V65P1ZZTD94"));
+        Equal(OpenAiServiceHealth.Unavailable, ParseStatus(root).ChatGpt);
+        FindComponent(root, "01JSM5RTJWHRWDTS6Q604VEW3B")["status"] = "major_outage";
+        Equal(OpenAiServiceHealth.Unavailable, ParseStatus(root).ChatGpt);
         return Task.CompletedTask;
     }
 
@@ -119,7 +151,7 @@ internal static class CoreUpgradeTests
 
     private static Task UnknownModelVariants()
     {
-        foreach (var model in new[] { "private-model", "gpt-6.1-sol-unknown", "gpt-5.6-sol-unknown", "gpt-5.5-unknown", "gpt-5.3-codex-unknown" })
+        foreach (var model in new[] { "private-model", "gpt-6.3-astra-unknown", "gpt-6.1-sol-unknown", "gpt-5.6-sol-unknown", "gpt-5.5-unknown", "gpt-5.3-codex-unknown" })
         {
             var result = ApiCostEstimator.Calculate(model, new(900, 0, 0, 100));
             Equal(1_000L, result.UnpricedTokens);
@@ -131,7 +163,7 @@ internal static class CoreUpgradeTests
 
     private static Task LegacyIndexReprices() => CheckIndexReprices(null);
 
-    private static Task ObsoleteCalculationReprices() => CheckIndexReprices("obsolete-parser-and-prices");
+    private static Task ObsoleteCalculationReprices() => CheckIndexReprices("2:2026-10-24");
 
     private static Task CheckIndexReprices(string? calculationVersion)
     {
@@ -144,7 +176,7 @@ internal static class CoreUpgradeTests
             var sessionPath = Path.Combine(sessions, "usage.jsonl");
             File.WriteAllLines(sessionPath,
             [
-                JsonSerializer.Serialize(new { type = "turn_context", payload = new { model = "gpt-6.1-sol" } }),
+                JsonSerializer.Serialize(new { type = "turn_context", payload = new { model = "gpt-6.3-astra" } }),
                 """{"timestamp":"2026-10-24T08:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100000,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":10000}}}}"""
             ]);
             var indexPath = Path.Combine(root, "index.json");
@@ -160,11 +192,12 @@ internal static class CoreUpgradeTests
 
             var restarted = new LocalUsageAnalyzer(indexPath);
             var repriced = restarted.Analyze(sessions);
-            Equal(0.3m, repriced.EstimatedUsd);
+            Equal(1.2m, repriced.EstimatedUsd);
+            Equal(0L, repriced.UnpricedTokens);
             Equal(1, restarted.LastAnalysisStats.FilesRead);
             Equal(0, restarted.LastAnalysisStats.FilesFromCache);
             var unchanged = new LocalUsageAnalyzer(indexPath);
-            Equal(0.3m, unchanged.Analyze(sessions).EstimatedUsd);
+            Equal(1.2m, unchanged.Analyze(sessions).EstimatedUsd);
             Equal(0, unchanged.LastAnalysisStats.FilesRead);
             Equal(1, unchanged.LastAnalysisStats.FilesFromCache);
         }

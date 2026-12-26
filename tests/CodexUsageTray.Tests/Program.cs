@@ -1295,7 +1295,7 @@ internal static class Program
         Equal(210_000L, result.TotalTokens);
         Equal(210_000L, result.PricedTokens);
         Equal(0L, result.UnpricedTokens);
-        Equal(0.66m, result.EstimatedUsd);
+        Equal(0.875m, result.EstimatedUsd);
         False(result.UsesProxyPricing);
         return Task.CompletedTask;
     }
@@ -1350,7 +1350,7 @@ internal static class Program
             var estimate = analyzer.Analyze(sessionsRoot);
             True(estimate.IsAvailable);
             Equal(2_800L, estimate.TotalTokens);
-            Equal(0.01204m, estimate.EstimatedUsd);
+            Equal(0.01655m, estimate.EstimatedUsd);
             Equal(1, estimate.ProjectCount);
             Equal("sample-project", estimate.Projects.Single().Name);
             Equal(2_800L, estimate.Projects.Single().TotalTokens);
@@ -1363,7 +1363,7 @@ internal static class Program
             ]);
             var updated = analyzer.Analyze(sessionsRoot);
             Equal(3_900L, updated.TotalTokens);
-            Equal(0.0166m, updated.EstimatedUsd);
+            Equal(0.02275m, updated.EstimatedUsd);
             Equal(2, updated.DailyUsage.Count);
             var cached = analyzer.Analyze(sessionsRoot);
             Equal(updated.TotalTokens, cached.TotalTokens);
@@ -1908,7 +1908,7 @@ internal static class Program
     {
         string[] componentNames =
         [
-            "Codex Web",
+            "Codex on Web",
             "VS Code extension",
             "Codex API",
             "CLI",
@@ -1917,14 +1917,14 @@ internal static class Program
             "Login",
             "Conversations",
             "Search",
-            "dots",
-            "GPTs",
+            "Dots",
+            "Compliance API",
             "Space",
             "Deep Research",
             "Image Generation",
             "Agent",
             "Voice mode",
-            "Connectors/Apps",
+            "Plugins",
             "ChatGPT Work",
             "File uploads"
         ];
@@ -1932,7 +1932,7 @@ internal static class Program
             .Where(name => !string.Equals(name, omit, StringComparison.OrdinalIgnoreCase))
             .Select((name, index) => new
             {
-                id = $"test-{index}",
+                id = name == "Login" ? "01JMXBNJXG1S2D9V65P1ZZTD94" : $"test-{index}",
                 name,
                 status = overrides is not null && overrides.TryGetValue(name, out var value)
                     ? value
