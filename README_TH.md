@@ -45,7 +45,7 @@ pwsh -File .\scripts\build.ps1
 pwsh -File .\scripts\test.ps1
 ```
 
-ชุดทดสอบมี 179 tests ใช้ package-free runner โดยไม่เพิ่ม NuGet test framework
+ชุดทดสอบมี 183 tests ใช้ package-free runner โดยไม่เพิ่ม NuGet test framework
 
 ## Run จาก source
 
@@ -58,7 +58,7 @@ dotnet run --project .\src\CodexUsageTray\CodexUsageTray.csproj -c Release
 ## Publish
 
 ```powershell
-pwsh -File .\scripts\publish.ps1 -Version 2026.12.26.1
+pwsh -File .\scripts\publish.ps1 -Version 2026.12.26.2
 ```
 
 ผลลัพธ์:
@@ -102,7 +102,7 @@ uninstall จะเก็บ settings, cache และ logs ใต้ `%LOCALAPP
 ## สร้าง ZIP สำหรับติดตั้งเครื่องอื่น
 
 ```powershell
-pwsh -File .\scripts\package-release.ps1 -Version 2026.12.26.1
+pwsh -File .\scripts\package-release.ps1 -Version 2026.12.26.2
 ```
 
 script จะ publish application ล่าสุดก่อนสร้าง Setup และ ZIP ใช้ `-SkipAppPublish` ได้เมื่อยืนยันแล้วว่า `artifacts\publish\win-x64` เป็น build ที่ต้องการ
@@ -110,7 +110,7 @@ script จะ publish application ล่าสุดก่อนสร้าง 
 ผลลัพธ์:
 
 ```text
-artifacts\release\CodexUsageTray-2026.12.26.1-win-x64.zip
+artifacts\release\CodexUsageTray-2026.12.26.2-win-x64.zip
 ```
 
 ภายใน ZIP มี `CodexUsageTray-Setup.exe`, application payload, `README.txt`, `LICENSE.txt` และ `SHA256SUMS.txt` ผู้ใช้ต้อง extract ทุกไฟล์แล้วดับเบิลคลิก Setup ตัว installer ใช้สิทธิ์ current user, เปิด Start with Windows เป็นค่า default และไม่ต้องติดตั้ง .NET เพิ่ม
@@ -134,7 +134,7 @@ $thumbprint = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
   Where-Object HasPrivateKey |
   Select-Object -First 1 -ExpandProperty Thumbprint
 pwsh -File .\scripts\package-release.ps1 `
-  -Version 2026.12.26.1 `
+  -Version 2026.12.26.2 `
   -CodeSigningThumbprint $thumbprint
 ```
 
@@ -189,7 +189,7 @@ popup แสดงโอกาสรีเซ็ต Codex ส่วนกลา�
 
 Plus, Pro และแผน ChatGPT อื่นอ่าน bucket ที่ local app-server ส่งมาจริง Plus อาจมีรอบ 5 ชั่วโมงและรายสัปดาห์ โปรแกรมไม่สร้างรอบโควตา จำนวนข้อความ หรือสิทธิ reset credit จากชื่อแผน หาก optional token-activity endpoint ใช้ไม่ได้ โควตายังอัปเดตได้ ตรวจ runtime Codex ที่เปลี่ยนทุก 5 นาทีและหลัง resume โดยเคารพ explicit CLI override และ reconnect เฉพาะ child app-server ของ tray
 
-ใช้เลขเวอร์ชัน **year.month.day.patch** เช่น `2026.12.26.1` คือ release แรกของวันนั้น เก็บครบสี่ส่วนใน metadata, tag และชื่อ ZIP หลัก มี ZIP ชื่อสามส่วนที่มี binary เหมือนกันทุก byte เพื่อให้ updater รุ่น `0.6.x` อัปเดตข้ามมาได้ หากติดตั้งเองให้เลือก ZIP ชื่อสี่ส่วน
+ใช้เลขเวอร์ชัน **year.month.day.patch** เช่น `2026.12.26.2` คือ release ครั้งที่สองของวันนั้น เก็บครบสี่ส่วนใน metadata, tag และชื่อ ZIP หลัก มี ZIP ชื่อสามส่วนที่มี binary เหมือนกันทุก byte เพื่อให้ updater รุ่น `0.6.x` อัปเดตข้ามมาได้ หากติดตั้งเองให้เลือก ZIP ชื่อสี่ส่วน
 
 ## Reset credits
 
@@ -224,7 +224,9 @@ estimated USD =
   + output × output rate
 ```
 
-โปรแกรมอ่าน `%USERPROFILE%\.codex\sessions\**\*.jsonl` แบบ read-only เฉพาะ `cwd`, `model`, timestamp และ token counters ไม่อ่าน prompt/response หรือ `auth.json`
+ทั้งสามช่วงเวลานับไฟล์ JSONL ใน `%USERPROFILE%\.codex\sessions` และ `%USERPROFILE%\.codex\archived_sessions` เมื่อย้าย session ไปเก็บใน Archived ยอดของโปรเจกต์ยังอยู่ โปรแกรมนับ UUID ท้ายชื่อไฟล์ rollout แต่ละตัวเพียงครั้งเดียวเพื่อแยก session ย่อย หากพบข้อมูลซ้ำจะใช้ไฟล์ Active ที่มี token ก่อน หากไม่มี Session ID ในชื่อไฟล์จะนับแยกตาม path
+
+โปรแกรมอ่านไฟล์แบบ read-only ใช้เฉพาะ `cwd`, `model`, timestamp และ token counters จากแต่ละรายการ ไม่เก็บ prompt หรือ response และไม่อ่าน `auth.json`
 
 คลิกขวาที่ tray icon แล้วเลือก `Usage details` เพื่อเปิดหน้าต่างแยก:
 

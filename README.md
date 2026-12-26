@@ -75,7 +75,7 @@ pwsh -File .\scripts\test.ps1
 dotnet format .\CodexUsageTray.slnx --verify-no-changes --no-restore
 ```
 
-The test project uses a package-free runner. The current suite contains 179 tests.
+The test project uses a package-free runner. The current suite contains 183 tests.
 
 Run from source:
 
@@ -86,21 +86,21 @@ dotnet run --project .\src\CodexUsageTray\CodexUsageTray.csproj -c Release
 Publish the application:
 
 ```powershell
-pwsh -File .\scripts\publish.ps1 -Version 2026.12.26.1
+pwsh -File .\scripts\publish.ps1 -Version 2026.12.26.2
 ```
 
 Create the installer ZIP:
 
 ```powershell
-pwsh -File .\scripts\package-release.ps1 -Version 2026.12.26.1
+pwsh -File .\scripts\package-release.ps1 -Version 2026.12.26.2
 ```
 
 Output:
 
 ```text
 artifacts\publish\win-x64\CodexUsageTray.exe
-artifacts\release\CodexUsageTray-2026.12.26.1-win-x64.zip
-artifacts\release\CodexUsageTray-2026.12.26.1-win-x64.zip.sha256
+artifacts\release\CodexUsageTray-2026.12.26.2-win-x64.zip
+artifacts\release\CodexUsageTray-2026.12.26.2-win-x64.zip.sha256
 ```
 
 The ZIP contains `CodexUsageTray-Setup.exe`, `CodexUsageTray.exe`, `README.txt`, `LICENSE.txt`, and `SHA256SUMS.txt`.
@@ -114,7 +114,7 @@ $thumbprint = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
   Where-Object HasPrivateKey |
   Select-Object -First 1 -ExpandProperty Thumbprint
 pwsh -File .\scripts\package-release.ps1 `
-  -Version 2026.12.26.1 `
+  -Version 2026.12.26.2 `
   -CodeSigningThumbprint $thumbprint
 ```
 
@@ -157,7 +157,7 @@ On failure, the last good forecast remains marked stale; missing probabilities r
 
 Plus, Pro, and other signed-in ChatGPT plans use the rate-limit buckets actually returned by the local app-server. Plus can return a five-hour window and a weekly window; the app does not manufacture either window, a reset credit, or a fixed message allowance. A missing optional token-activity endpoint does not prevent quota updates. The tray checks for a changed Codex runtime every five minutes and after resume, respecting explicit CLI overrides and restarting only its own app-server child.
 
-Releases use **year.month.day.patch**, for example `2026.12.26.1` (the first release that day). All four parts are preserved in metadata, tags and canonical asset names. For migration from legacy `0.6.x` updaters, each release also includes an identical three-part-named compatibility ZIP. Both names contain the same verified binaries; use the four-part ZIP for manual installation.
+Releases use **year.month.day.patch**, for example `2026.12.26.2` (the second release that day). All four parts are preserved in metadata, tags and canonical asset names. For migration from legacy `0.6.x` updaters, each release also includes an identical three-part-named compatibility ZIP. Both names contain the same verified binaries; use the four-part ZIP for manual installation.
 
 ## Reset credits
 
@@ -190,7 +190,9 @@ estimated USD =
 
 The [Standard API rates](https://developers.openai.com/api/docs/pricing) checked on 2026-12-26 include GPT-6.3 Astra, GPT-6.2 Astra and Sol, GPT-6.1 Terra and the updated GPT-5.6 Sol price. The app recalculates local history at these rates on the first refresh after a pricing change. Requests above 272,000 input tokens including cached input use long-context rates where available. Cache writes assume 30-minute retention because local counters omit retention. A 12-hour write can cost more.
 
-The application reads `%USERPROFILE%\.codex\sessions\**\*.jsonl` in read-only mode and uses only `cwd`, model, timestamp, and token counters. It does not read prompts, responses, or `auth.json`.
+All three date ranges include local JSONL files in both `%USERPROFILE%\.codex\sessions` and `%USERPROFILE%\.codex\archived_sessions`. Moving a session to the archive keeps its project usage in the totals. The tray counts the final UUID in each rollout filename once, so child sessions stay separate. An active copy with token usage takes priority over an archived copy. Files without a recognized session ID are tracked by path.
+
+The tray reads these files in read-only mode and uses only `cwd`, model, timestamp, and token counters from the records. It does not store prompts or responses or read `auth.json`.
 
 ## Refresh behavior
 

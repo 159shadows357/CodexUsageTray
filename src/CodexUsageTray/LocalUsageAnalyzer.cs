@@ -109,7 +109,7 @@ public sealed class LocalUsageAnalyzer
 {
     private const int IndexVersion = 1;
     // Rebuild precomputed session contributions after parser or pricing changes.
-    private const string CalculationVersion = "2:" + ApiCostEstimator.PricingReferenceDate;
+    private const string CalculationVersion = "3:" + ApiCostEstimator.PricingReferenceDate;
     private readonly Dictionary<string, ProjectIdentity> _projectCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, LocalUsageIndexEntry> _sessionCache = new(StringComparer.Ordinal);
     private readonly string? _indexPath;
@@ -130,28 +130,18 @@ public sealed class LocalUsageAnalyzer
 
     public ApiEquivalentEstimate Analyze(string sessionsRoot, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         EnsureIndexLoaded();
-        if (!Directory.Exists(sessionsRoot))
+        var sessionFiles = GetSessionFiles(sessionsRoot);
+        var root = Path.TrimEndingDirectorySeparator(sessionsRoot);
+        if (string.Equals(Path.GetFileName(root), "sessions", StringComparison.OrdinalIgnoreCase))
         {
-            LastAnalysisStats = new(0, 0, 0, _sessionCache.Count);
-            return new ApiEquivalentEstimate();
-        }
-
-        string[] sessionFiles;
-        try
-        {
-            sessionFiles = Directory.GetFiles(
-                sessionsRoot,
-                "*.jsonl",
-                new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true });
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            LastAnalysisStats = new(0, 0, 0, _sessionCache.Count);
-            return new ApiEquivalentEstimate();
+            var archive = Path.Combine(Path.GetDirectoryName(root) ?? "", "archived_sessions");
+            sessionFiles = [.. sessionFiles, .. GetSessionFiles(archive)];
         }
 
         var aggregate = new UsageAggregate();
+        var countedSessions = new HashSet<Guid>();
         var activeKeys = new HashSet<string>(StringComparer.Ordinal);
         var filesRead = 0;
         var filesFromCache = 0;
@@ -159,10 +149,13 @@ public sealed class LocalUsageAnalyzer
         foreach (var sessionFile in sessionFiles)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var sessionId = SessionIdFromFileName(sessionFile);
+            if (sessionId is { } id && countedSessions.Contains(id)) continue;
+
             var sessionKey = HashPath(sessionFile);
             activeKeys.Add(sessionKey);
             _sessionCache.TryGetValue(sessionKey, out var cached);
-            LocalSessionContribution? contribution = null;
+            LocalSessionContribution? contribution;
             try
             {
                 var file = new FileInfo(sessionFile);
@@ -188,11 +181,13 @@ public sealed class LocalUsageAnalyzer
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                contribution = cached?.Contribution;
+                continue;
             }
 
-            if (contribution is not null)
+            if (contribution is { TotalTokens: > 0 })
             {
+                // Active files come first. An empty or unreadable copy leaves the archive eligible.
+                if (sessionId is { } countedId) countedSessions.Add(countedId);
                 aggregate.Merge(contribution);
             }
         }
@@ -250,6 +245,31 @@ public sealed class LocalUsageAnalyzer
         };
     }
 
+    private static string[] GetSessionFiles(string root)
+    {
+        if (!Directory.Exists(root)) return [];
+        try
+        {
+            return Directory.GetFiles(root, "*.jsonl",
+                new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true });
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // One unavailable directory must not hide usage from the other.
+            return [];
+        }
+    }
+
+    private static Guid? SessionIdFromFileName(string path)
+    {
+        // Child rollouts can share a parent UUID. The final UUID identifies the session.
+        var name = Path.GetFileNameWithoutExtension(path.AsSpan());
+        const int uuidLength = 36;
+        var start = name.Length - uuidLength;
+        if (start < 0 || (start > 0 && name[start - 1] is not ('-' or '_'))) return null;
+        return Guid.TryParseExact(name[start..], "D", out var id) ? id : null;
+    }
+
     private LocalSessionContribution? AnalyzeSession(string sessionFile, CancellationToken cancellationToken)
     {
         try
@@ -281,6 +301,7 @@ public sealed class LocalUsageAnalyzer
                 using (document)
                 {
                     var root = document.RootElement;
+                    if (root.ValueKind != JsonValueKind.Object) continue;
                     var recordType = ReadString(root, "type");
                     var localDate = ReadLocalDate(root);
                     if (!root.TryGetProperty("payload", out var payload) || payload.ValueKind != JsonValueKind.Object)
@@ -306,8 +327,14 @@ public sealed class LocalUsageAnalyzer
                         continue;
                     }
 
-                    var lastUsage = ReadUsage(info, "last_token_usage");
                     var cumulativeUsage = ReadUsage(info, "total_token_usage");
+                    if (cumulativeUsage is null && info.TryGetProperty("total_token_usage", out var total) &&
+                        total.ValueKind != JsonValueKind.Null)
+                    {
+                        // The next valid cumulative delta will include this event.
+                        continue;
+                    }
+                    var lastUsage = ReadUsage(info, "last_token_usage");
                     TokenUsageCounters? usage = null;
                     if (cumulativeUsage is { } cumulative)
                     {
@@ -487,15 +514,26 @@ public sealed class LocalUsageAnalyzer
             return null;
         }
 
-        return new TokenUsageCounters(
-            ReadInt64(usage, "input_tokens"),
-            ReadInt64(usage, "cached_input_tokens"),
-            ReadInt64(usage, "cache_write_input_tokens"),
-            ReadInt64(usage, "output_tokens"));
+        if ((!usage.TryGetProperty("input_tokens", out _) && !usage.TryGetProperty("output_tokens", out _)) ||
+            !TryReadCounter(usage, "input_tokens", out var input) ||
+            !TryReadCounter(usage, "cached_input_tokens", out var cached) ||
+            !TryReadCounter(usage, "cache_write_input_tokens", out var writes) ||
+            !TryReadCounter(usage, "output_tokens", out var output))
+        {
+            return null;
+        }
+
+        return new TokenUsageCounters(input, cached, writes, output);
     }
 
-    private static long ReadInt64(JsonElement element, string propertyName) =>
-        element.TryGetProperty(propertyName, out var value) && value.TryGetInt64(out var number) ? Math.Max(0, number) : 0;
+    private static bool TryReadCounter(JsonElement usage, string name, out long count)
+    {
+        count = 0;
+        if (!usage.TryGetProperty(name, out var value)) return true;
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out var number)) return false;
+        count = Math.Max(0, number);
+        return true;
+    }
 
     private static string? ReadString(JsonElement element, string propertyName) =>
         element.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;

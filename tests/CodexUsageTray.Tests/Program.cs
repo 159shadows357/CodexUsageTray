@@ -81,6 +81,10 @@ internal static class Program
         ("API-equivalent cost applies long-context pricing", ApiCostLongContext),
         ("Spark uses a documented proxy and unknown models remain unpriced", ApiCostProxyAndUnpriced),
         ("local usage groups project tokens without double counting", LocalUsageGroupsProjects),
+        ("local usage includes archived projects in each history range", ArchivedUsageRanges),
+        ("duplicate session IDs prefer active usage and fall back to archived tokens", DuplicateSessionIds),
+        ("child sessions use the last ID and skip malformed usage rows", ArchivedChildSessions),
+        ("moving sessions to the archive preserves usage across restarts", ArchivedUsageIndex),
         ("local usage index persists hashed session contributions", LocalUsageIndexPersists),
         ("malformed local usage index rebuilds without crashing", MalformedLocalUsageIndexRecovery),
         ("usage history filters 7 days 30 days and all time", UsageHistoryRanges),
@@ -1371,6 +1375,122 @@ internal static class Program
             Equal(updated.Projects.Single().Name, cached.Projects.Single().Name);
             Equal(updated.Projects.Single().TotalTokens, cached.Projects.Single().TotalTokens);
             True(updated.Projects.Single().DailyUsage.SequenceEqual(cached.Projects.Single().DailyUsage));
+        });
+        return Task.CompletedTask;
+    }
+
+    private static void WriteUsageSession(string path, string project, long tokens, string date = "2026-12-24")
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.CreateDirectory(Path.Combine(project, ".git"));
+        var usage = UsageRecord(tokens, 0, 0);
+        File.WriteAllLines(path,
+        [
+            JsonSerializer.Serialize(new { type = "turn_context", payload = new { cwd = project, model = "gpt-6.3-astra" } }),
+            JsonSerializer.Serialize(TokenCountRecord(usage, usage, $"{date}T12:00:00Z"))
+        ]);
+    }
+
+    private static Task ArchivedUsageRanges()
+    {
+        WithTempDirectory(root =>
+        {
+            var sessions = Path.Combine(root, "sessions");
+            var archive = Path.Combine(root, "archived_sessions");
+            var shared = Path.Combine(root, "shared");
+            WriteUsageSession(Path.Combine(sessions, "usage.jsonl"), shared, 100);
+            WriteUsageSession(Path.Combine(archive, "usage.jsonl"), shared, 200);
+            WriteUsageSession(Path.Combine(archive, "recent.jsonl"), Path.Combine(root, "recent"), 400);
+            WriteUsageSession(Path.Combine(archive, "2026", "monthly.jsonl"), Path.Combine(root, "monthly"), 800, "2026-12-10");
+            WriteUsageSession(Path.Combine(archive, "older.jsonl"), Path.Combine(root, "older"), 1600, "2026-11-10");
+
+            var estimate = new LocalUsageAnalyzer().Analyze(sessions);
+            Equal(300L, estimate.Projects.Single(project => project.Name == "shared").TotalTokens);
+            foreach (var (range, count, tokens) in new[]
+            {
+                (UsageHistoryRange.SevenDays, 2, 700L),
+                (UsageHistoryRange.ThirtyDays, 3, 1500L),
+                (UsageHistoryRange.AllTime, 4, 3100L)
+            })
+            {
+                var summary = UsageHistoryCalculator.Summarize(estimate, range, new DateOnly(2026, 12, 26));
+                Equal(count, summary.Projects.Count);
+                Equal(tokens, summary.TotalTokens);
+                Equal(tokens, summary.Projects.Sum(project => project.TotalTokens));
+                Equal(tokens, summary.DailyUsage.Sum(day => day.TotalTokens));
+                Equal(tokens * 8m / 1_000_000m, summary.EstimatedUsd);
+            }
+        });
+        return Task.CompletedTask;
+    }
+
+    private static Task DuplicateSessionIds()
+    {
+        WithTempDirectory(root =>
+        {
+            const string id = "019abcde-1234-7123-8abc-123456789abc";
+            var sessions = Path.Combine(root, "sessions");
+            var active = Path.Combine(sessions, "2026", $"rollout-2026-12-24T12-00-00-{id}.jsonl");
+            var archived = Path.Combine(root, "archived_sessions", $"rollout-2026-12-23T12-00-00-{id.ToUpperInvariant()}.jsonl");
+            WriteUsageSession(active, Path.Combine(root, "current"), 100);
+            WriteUsageSession(archived, Path.Combine(root, "previous"), 900);
+            var analyzer = new LocalUsageAnalyzer();
+            Equal(100L, analyzer.Analyze(sessions).Projects.Single().TotalTokens);
+            File.WriteAllText(active, "");
+            Equal(900L, analyzer.Analyze(sessions).Projects.Single().TotalTokens);
+        });
+        return Task.CompletedTask;
+    }
+
+    private static Task ArchivedChildSessions()
+    {
+        WithTempDirectory(root =>
+        {
+            const string parent = "019abcde-1234-7123-8abc-123456789abc";
+            const string first = "019abcde-1234-7123-8abc-123456789ab1";
+            const string second = "019abcde-1234-7123-8abc-123456789ab2";
+            var sessions = Path.Combine(root, "sessions");
+            var archive = Path.Combine(root, "archived_sessions");
+            var project = Path.Combine(root, "child-project");
+            WriteUsageSession(Path.Combine(sessions, $"rollout-2026-12-24T12-00-00-{parent}_{first}.jsonl"), project, 100);
+            WriteUsageSession(Path.Combine(archive, $"rollout-2026-12-24T12-00-00-{first}.jsonl"), project, 900);
+            var sibling = Path.Combine(archive, $"rollout-2026-12-24T12-05-00-{parent}_{second}.jsonl");
+            WriteUsageSession(sibling, project, 200);
+            File.AppendAllLines(sibling,
+            [
+                """["token_count"]""",
+                """{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":"bad","output_tokens":999}}}}""",
+                JsonSerializer.Serialize(TokenCountRecord(new { input_tokens = "bad" }, UsageRecord(30, 0, 0))),
+                JsonSerializer.Serialize(TokenCountRecord(new { }, UsageRecord(20, 0, 0))),
+                JsonSerializer.Serialize(TokenCountRecord(UsageRecord(250, 0, 0), UsageRecord(50, 0, 0), "2026-12-24T12:06:00Z"))
+            ]);
+            Equal(350L, new LocalUsageAnalyzer().Analyze(sessions).Projects.Single().TotalTokens);
+        });
+        return Task.CompletedTask;
+    }
+
+    private static Task ArchivedUsageIndex()
+    {
+        WithTempDirectory(root =>
+        {
+            const string id = "019abcde-1234-7123-8abc-123456789abc";
+            var sessions = Path.Combine(root, "sessions");
+            var path = Path.Combine(sessions, $"rollout-2026-12-24T12-00-00-{id}.jsonl");
+            var index = Path.Combine(root, "index.json");
+            WriteUsageSession(path, Path.Combine(root, "projects", "example"), 200);
+            var analyzer = new LocalUsageAnalyzer(index);
+            Equal(200L, analyzer.Analyze(sessions).TotalTokens);
+
+            Directory.Move(sessions, Path.Combine(root, "archived_sessions"));
+            Equal(200L, analyzer.Analyze(sessions).TotalTokens);
+            var restarted = new LocalUsageAnalyzer(index);
+            Equal(200L, restarted.Analyze(sessions).TotalTokens);
+            Equal(0, restarted.LastAnalysisStats.FilesRead);
+            Equal(1, restarted.LastAnalysisStats.FilesFromCache);
+            Equal(1, restarted.LastAnalysisStats.IndexEntries);
+            var json = File.ReadAllText(index);
+            False(json.Contains(id, StringComparison.OrdinalIgnoreCase));
+            False(json.Contains(Path.GetFileName(root), StringComparison.OrdinalIgnoreCase));
         });
         return Task.CompletedTask;
     }
